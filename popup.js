@@ -8,19 +8,25 @@ const $ = (id) => document.getElementById(id);
 
 let accounts = [];   // [{id, name, cookies, fingerprint, savedAt}]
 let activeId = null; // 目前推定登入中的帳號 id
+let autoUpdatePaused = false; // 使用者手動登出後暫停快照自動更新
+let switchingUntil = 0;       // 插件自己切換期間，背景不要誤判登出
 
 function setStatus(text) {
   $("status").textContent = text;
 }
 
 async function loadState() {
-  const data = await chrome.storage.local.get({ accounts: [], activeId: null });
+  const data = await chrome.storage.local.get({
+    accounts: [], activeId: null, autoUpdatePaused: false, switchingUntil: 0,
+  });
   accounts = data.accounts;
   activeId = data.activeId;
+  autoUpdatePaused = data.autoUpdatePaused;
+  switchingUntil = data.switchingUntil;
 }
 
 async function saveState() {
-  await chrome.storage.local.set({ accounts, activeId });
+  await chrome.storage.local.set({ accounts, activeId, autoUpdatePaused, switchingUntil });
 }
 
 async function getMuseCookies() {
@@ -121,6 +127,14 @@ async function guardCurrentLogin() {
   const active = accounts.find((a) => a.id === activeId);
   if (active) {
     if (current.fingerprint && current.fingerprint === active.fingerprint) return true;
+    if (!autoUpdatePaused) {
+      // 網站換了新 Cookie：自動更新目前帳號快照，不用再跳確認。
+      active.cookies = current.cookies;
+      active.fingerprint = current.fingerprint;
+      active.savedAt = Date.now();
+      await saveState();
+      return true;
+    }
     const ok = confirm(
       `目前登入狀態和「${active.name}」的快照不一致（可能 Cookie 已更新，或你手動換了帳號）。\n\n` +
       `按「確定」：先把目前狀態更新進「${active.name}」快照，再繼續。\n` +
@@ -130,6 +144,7 @@ async function guardCurrentLogin() {
     active.cookies = current.cookies;
     active.fingerprint = current.fingerprint;
     active.savedAt = Date.now();
+    autoUpdatePaused = false;
     await saveState();
     return true;
   }
@@ -151,7 +166,7 @@ async function render() {
     setStatus(`目前帳號：${currentAccount.name}`);
   } else {
     const active = accounts.find((a) => a.id === activeId);
-    setStatus(active ? `目前推定為「${active.name}」（Cookie 已更新，建議按更新快照）` : "目前帳號尚未儲存");
+    setStatus(active ? `目前推定為「${active.name}」（快照會自動更新）` : "目前帳號尚未儲存");
   }
 
   // 圖示角標顯示目前是清單第幾個帳號，與 Alt+Shift+M 輪切一致。
@@ -206,9 +221,13 @@ async function render() {
 async function switchTo(target) {
   if (!(await guardCurrentLogin())) return;
   setStatus(`切換到「${target.name}」中…`);
+  switchingUntil = Date.now() + 15000;
+  await saveState();
   await clearMuseLogin();
   const failed = await restoreCookies(target.cookies);
   activeId = target.id;
+  autoUpdatePaused = false;
+  switchingUntil = Date.now() + 5000;
   await saveState();
   await openOrReloadMuse();
   if (failed > 0) {
@@ -243,6 +262,7 @@ $("save").addEventListener("click", async () => {
     activeId = account.id;
   }
   $("name").value = "";
+  autoUpdatePaused = false;
   await saveState();
   render();
 });
@@ -262,14 +282,19 @@ $("update").addEventListener("click", async () => {
   active.cookies = current.cookies;
   active.fingerprint = current.fingerprint;
   active.savedAt = Date.now();
+  autoUpdatePaused = false;
   await saveState();
   render();
 });
 
 $("loginAnother").addEventListener("click", async () => {
   if (!(await guardCurrentLogin())) return;
+  switchingUntil = Date.now() + 15000;
+  await saveState();
   await clearMuseLogin();
   activeId = null;
+  autoUpdatePaused = true;
+  switchingUntil = Date.now() + 5000;
   await saveState();
   await openOrReloadMuse();
   render();

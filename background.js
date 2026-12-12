@@ -1,15 +1,39 @@
 "use strict";
 
-// Alt+Shift+M 一鍵輪切到下一個已儲存帳號。
-// 安全原則與 popup 相同：目前登入狀態若未儲存、或與快照不一致，
-// 絕不默默清掉。快捷鍵沒有確認對話框可用，所以直接中止並在圖示上
-// 顯示「!」，請使用者打開 popup 處理一次（更新快照或另存新名稱）。
+// 快速切換已儲存的 Muse 帳號：
+// - Alt+Shift+M 輪切到下一個
+// - 頁面右下角浮動按鈕：滑鼠移過去浮出帳號清單，點名字直接切換；
+//   直接點按鈕本身則輪切到下一個。
+//
+// 快照自動更新：muse.ai 會不定期更換登入 Cookie（hatch_sess），
+// 背景監聽到更換時，自動把目前帳號的快照更新成最新狀態，
+// 切換時就不會因為快照過期被安全檢查擋下。
+// 保護仍在：使用者自己登出（Cookie 被明確移除）時暫停自動更新，
+// 之後手動登入別的帳號不會被誤存進目前帳號的快照；
+// 目前登入未儲存、或暫停自動更新期間狀態對不上快照時，中止切換。
 // 不發出任何網路請求。
 
 const MUSE_ORIGINS = ["https://muse.ai", "https://www.muse.ai"];
 
 async function getMuseCookies() {
   return chrome.cookies.getAll({ domain: "muse.ai" });
+}
+
+function serializeCookie(c) {
+  return {
+    name: c.name,
+    value: c.value,
+    domain: c.domain,
+    hostOnly: c.hostOnly,
+    path: c.path,
+    secure: c.secure,
+    httpOnly: c.httpOnly,
+    sameSite: c.sameSite,
+    session: c.session,
+    expirationDate: c.expirationDate || null,
+    storeId: c.storeId,
+    partitionKey: c.partitionKey || null,
+  };
 }
 
 function cookieUrl(c) {
@@ -22,6 +46,15 @@ async function fingerprint(cookies) {
   if (!sess) return null;
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sess.value));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function loadState() {
+  return chrome.storage.local.get({
+    accounts: [],
+    activeId: null,
+    autoUpdatePaused: false,
+    switchingUntil: 0,
+  });
 }
 
 async function clearMuseLogin() {
@@ -79,13 +112,26 @@ async function setBadge(text) {
   }
 }
 
+// 把目前瀏覽器裡的登入狀態寫回 activeId 帳號的快照。
+async function refreshActiveSnapshot(state, cookies) {
+  const active = state.accounts.find((a) => a.id === state.activeId);
+  if (!active || cookies.length === 0) return false;
+  active.cookies = cookies.map(serializeCookie);
+  active.fingerprint = await fingerprint(cookies);
+  active.savedAt = Date.now();
+  await chrome.storage.local.set({ accounts: state.accounts });
+  return true;
+}
+
 let switching = false;
 
-async function cycleNextAccount() {
+// targetId 為 null 時輪切到下一個；有值時直接切到該帳號。
+async function switchAccount(targetId) {
   if (switching) return { ok: false, reason: "busy" };
   switching = true;
   try {
-    const { accounts, activeId } = await chrome.storage.local.get({ accounts: [], activeId: null });
+    const state = await loadState();
+    const { accounts, activeId } = state;
     if (!Array.isArray(accounts) || accounts.length < 2) {
       await setBadge("!");
       return { ok: false, reason: "need-two-accounts" };
@@ -96,39 +142,98 @@ async function cycleNextAccount() {
     let currentIndex = fp ? accounts.findIndex((a) => a.fingerprint === fp) : -1;
 
     if (currentIndex < 0 && cookies.length > 0) {
-      // 有登入狀態但對不上任何快照：可能是 Cookie 已更新，
-      // 也可能是手動換了未儲存的帳號。中止，請打開 popup 確認。
-      await setBadge("!");
-      return { ok: false, reason: "snapshot-mismatch" };
+      const activeIndex = accounts.findIndex((a) => a.id === activeId);
+      if (activeIndex >= 0 && !state.autoUpdatePaused) {
+        // 網站換了新 Cookie、快照還沒跟上：自動更新目前帳號快照後繼續。
+        await refreshActiveSnapshot(state, cookies);
+        currentIndex = activeIndex;
+      } else {
+        // 未儲存的帳號，或使用者曾手動登出後又登入別人：中止保護。
+        await setBadge("!");
+        return { ok: false, reason: "snapshot-mismatch" };
+      }
     }
     if (currentIndex < 0) {
       currentIndex = accounts.findIndex((a) => a.id === activeId);
     }
 
-    const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % accounts.length;
-    const target = accounts[nextIndex];
+    let targetIndex;
+    if (targetId) {
+      targetIndex = accounts.findIndex((a) => a.id === targetId);
+      if (targetIndex < 0) return { ok: false, reason: "unknown-account" };
+      if (targetIndex === currentIndex) {
+        return { ok: true, name: accounts[targetIndex].name, index: targetIndex + 1, already: true };
+      }
+    } else {
+      targetIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % accounts.length;
+    }
+    const target = accounts[targetIndex];
 
+    // 切換期間的 Cookie 移除／還原不要觸發自動更新與登出偵測。
+    await chrome.storage.local.set({ switchingUntil: Date.now() + 15000 });
     await clearMuseLogin();
     const failed = await restoreCookies(target.cookies);
-    await chrome.storage.local.set({ accounts, activeId: target.id });
+    await chrome.storage.local.set({
+      accounts,
+      activeId: target.id,
+      autoUpdatePaused: false,
+      switchingUntil: Date.now() + 5000,
+    });
     await openOrReloadMuse();
-    // 圖示角標顯示目前是清單第幾個帳號（1 起算），失敗則顯示「!」。
-    await setBadge(failed > 0 ? "!" : String(nextIndex + 1));
-    return { ok: failed === 0, name: target.name, index: nextIndex + 1 };
+    await setBadge(failed > 0 ? "!" : String(targetIndex + 1));
+    return { ok: failed === 0, name: target.name, index: targetIndex + 1 };
   } finally {
     switching = false;
   }
 }
 
-chrome.commands.onCommand.addListener((command) => {
-  if (command === "cycle-next-account") cycleNextAccount();
+// 快照自動更新：監聽 muse.ai 登入 Cookie 的變化。
+let refreshTimer = null;
+chrome.cookies.onChanged.addListener(async (change) => {
+  const { cookie, removed, cause } = change;
+  if (cookie.name !== "hatch_sess") return;
+  if (!/(^|\.)muse\.ai$/.test(cookie.domain.replace(/^\./, ""))) return;
+
+  const state = await loadState();
+  if (Date.now() < (state.switchingUntil || 0)) return; // 插件自己切換中
+  if (!state.activeId) return;
+
+  if (removed) {
+    // 使用者自己登出（明確移除）→ 暫停自動更新，避免之後手動
+    // 登入別的帳號被誤存進目前帳號快照。網站換 Cookie 的覆蓋
+    // 移除 cause 是 "overwrite"，不算登出。
+    if (cause === "explicit") {
+      await chrome.storage.local.set({ autoUpdatePaused: true });
+    }
+    return;
+  }
+
+  if (state.autoUpdatePaused) return;
+  // 網站換了新 Cookie：稍等其他 Cookie 一起更新完，再整份存回快照。
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    const fresh = await loadState();
+    if (!fresh.activeId || fresh.autoUpdatePaused) return;
+    if (Date.now() < (fresh.switchingUntil || 0)) return;
+    const cookies = await getMuseCookies();
+    await refreshActiveSnapshot(fresh, cookies);
+  }, 800);
 });
 
-// 頁面浮動按鈕（content.js）點擊時走這裡。
+chrome.commands.onCommand.addListener((command) => {
+  if (command === "cycle-next-account") switchAccount(null);
+});
+
+// 頁面浮動按鈕與帳號選單（content.js）走這裡。
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message && message.type === "cycle-next-account") {
-    cycleNextAccount().then(sendResponse);
-    return true; // 非同步回覆
+  if (!message) return false;
+  if (message.type === "cycle-next-account") {
+    switchAccount(null).then(sendResponse);
+    return true;
+  }
+  if (message.type === "switch-to-account" && message.accountId) {
+    switchAccount(message.accountId).then(sendResponse);
+    return true;
   }
   return false;
 });
