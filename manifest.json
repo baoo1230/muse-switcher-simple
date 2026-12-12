@@ -1,0 +1,56 @@
+{
+  "action": {
+    "default_icon": {
+      "128": "icon128.png",
+      "16": "icon16.png",
+      "48": "icon48.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "Muse 帳號切換（Alt+Shift+M 輪切）"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "commands": {
+    "cycle-next-account": {
+      "description": "切換到下一個已儲存的 Muse 帳號",
+      "suggested_key": {
+        "default": "Alt+Shift+M",
+        "mac": "Alt+Shift+M"
+      }
+    }
+  },
+  "description": "只在本機保存 muse.ai 登入 Cookie，一鍵、Alt+Shift+M 或頁面浮動按鈕快速切換多個 Muse 帳號。不連線到任何伺服器。",
+  "host_permissions": [
+    "https://muse.ai/*",
+    "https://*.muse.ai/*"
+  ],
+  "icons": {
+    "128": "icon128.png",
+    "16": "icon16.png",
+    "48": "icon48.png"
+  },
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
+  "name": "Muse 帳號切換（簡易版）",
+  "permissions": [
+    "cookies",
+    "storage",
+    "tabs",
+    "browsingData"
+  ],
+  "short_name": "Muse Switcher",
+  "version": "1.2.1",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://muse.ai/*",
+        "https://www.muse.ai/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Muse 帳號切換</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>Muse 帳號切換</h1>
+  <p id="status" class="status">讀取中…</p>
+
+  <div class="row">
+    <input id="name" type="text" placeholder="帳號名稱，例：阿弟" maxlength="30">
+    <button id="save">儲存目前帳號</button>
+  </div>
+  <div class="row">
+    <button id="update" class="secondary">更新目前帳號快照</button>
+    <button id="loginAnother" class="secondary">登入另一個帳號</button>
+  </div>
+
+  <ul id="list"></ul>
+  <p class="note">快速輪切：按 <b>Alt+Shift+M</b> 直接切到下一個帳號，圖示角標數字是目前第幾個。角標變「!」代表目前登入狀態與快照不一致，打開這裡更新一次快照即可。</p>
+  <p class="note">快照只存在這台 Chrome 本機，不傳送到任何伺服器。Cookie 等同登入憑證，請勿分享 Chrome 設定檔資料夾。</p>
+  <script src="popup.js"></script>
+</body>
+</html>
