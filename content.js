@@ -84,7 +84,7 @@
     if (!isCurrent) {
       item.addEventListener("mouseenter", () => { item.style.background = "#374151"; });
       item.addEventListener("mouseleave", () => { item.style.background = "transparent"; });
-      item.addEventListener("click", () => doSwitch({ type: "switch-to-account", accountId: account.id }));
+      item.addEventListener("pointerdown", (e) => { e.preventDefault(); doSwitch({ type: "switch-to-account", accountId: account.id }); });
     }
     return item;
   }
@@ -92,6 +92,11 @@
   function render() {
     const idx = accounts.findIndex((a) => a.id === activeId);
     btn.textContent = idx >= 0 ? `切換帳號（目前：${accounts[idx].name}）` : "切換帳號";
+    // 選單浮出期間不重建項目：快照自動更新寫入 storage 會頻繁觸發
+    // refresh，若把使用者正要點的項目換掉，click 事件就會遺失，
+    // 表現為「輪切可以、指定切換沒反應」。選單內容在滑鼠移入時
+    // 已更新過，移出後下次移入再重建即可。
+    if (menu.style.display === "flex") return;
     menu.textContent = "";
     if (accounts.length === 0) {
       const empty = document.createElement("div");
@@ -152,18 +157,20 @@
 
   btn.addEventListener("click", () => doSwitch({ type: "cycle-next-account" }));
 
-  wrap.addEventListener("mouseenter", () => {
+  wrap.addEventListener("mouseenter", async () => {
     clearTimeout(hideTimer);
-    refresh();
+    menu.style.display = "none";
+    await refresh();
     menu.style.display = "flex";
   });
   wrap.addEventListener("mouseleave", () => {
     // 稍等一下再收起，滑鼠移動時比較不會閃爍消失。
     hideTimer = setTimeout(() => { menu.style.display = "none"; }, 250);
   });
-  wrap.addEventListener("focusin", () => {
+  wrap.addEventListener("focusin", async () => {
     clearTimeout(hideTimer);
-    refresh();
+    menu.style.display = "none";
+    await refresh();
     menu.style.display = "flex";
   });
   wrap.addEventListener("focusout", () => {
