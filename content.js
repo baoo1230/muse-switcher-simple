@@ -125,7 +125,9 @@
       const res = await chrome.runtime.sendMessage(message);
       if (res && res.ok) {
         btn.textContent = `已切換：${res.name}`;
-        // background 已重新整理分頁，標籤會隨頁面重載更新。
+        // 保險：自己也重新整理一次，確保眼前這頁真的換成新帳號，
+        // 不依賴 background 有沒有重整到正確的分頁。
+        if (!res.already) setTimeout(() => location.reload(), 250);
       } else {
         btn.textContent = original;
         alert(

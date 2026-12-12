@@ -92,13 +92,16 @@ async function restoreCookies(saved) {
   return failed;
 }
 
-async function openOrReloadMuse() {
+async function openOrReloadMuse(senderTabId) {
   const tabs = await chrome.tabs.query({ url: ["https://muse.ai/*", "https://*.muse.ai/*"] });
   if (tabs.length > 0) {
-    await chrome.tabs.reload(tabs[0].id);
-    await chrome.tabs.update(tabs[0].id, { active: true });
-    if (tabs[0].windowId != null) {
-      await chrome.windows.update(tabs[0].windowId, { focused: true }).catch(() => null);
+    // 所有 muse.ai 分頁（含 PWA 視窗）都重新整理，避免只重整到
+    // 別的分頁、使用者眼前這頁還停在舊帳號，看起來像沒切換。
+    await Promise.all(tabs.map((t) => chrome.tabs.reload(t.id).catch(() => null)));
+    const focus = tabs.find((t) => t.id === senderTabId) || tabs[0];
+    await chrome.tabs.update(focus.id, { active: true }).catch(() => null);
+    if (focus.windowId != null) {
+      await chrome.windows.update(focus.windowId, { focused: true }).catch(() => null);
     }
   } else {
     await chrome.tabs.create({ url: "https://muse.ai/" });
@@ -126,7 +129,7 @@ async function refreshActiveSnapshot(state, cookies) {
 let switching = false;
 
 // targetId 為 null 時輪切到下一個；有值時直接切到該帳號。
-async function switchAccount(targetId) {
+async function switchAccount(targetId, senderTabId) {
   if (switching) return { ok: false, reason: "busy" };
   switching = true;
   try {
@@ -179,7 +182,7 @@ async function switchAccount(targetId) {
       autoUpdatePaused: false,
       switchingUntil: Date.now() + 5000,
     });
-    await openOrReloadMuse();
+    await openOrReloadMuse(senderTabId);
     await setBadge(failed > 0 ? "!" : String(targetIndex + 1));
     return { ok: failed === 0, name: target.name, index: targetIndex + 1 };
   } finally {
@@ -227,12 +230,13 @@ chrome.commands.onCommand.addListener((command) => {
 // 頁面浮動按鈕與帳號選單（content.js）走這裡。
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message) return false;
+  const senderTabId = sender && sender.tab ? sender.tab.id : null;
   if (message.type === "cycle-next-account") {
-    switchAccount(null).then(sendResponse);
+    switchAccount(null, senderTabId).then(sendResponse);
     return true;
   }
   if (message.type === "switch-to-account" && message.accountId) {
-    switchAccount(message.accountId).then(sendResponse);
+    switchAccount(message.accountId, senderTabId).then(sendResponse);
     return true;
   }
   return false;
