@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <h1>Muse 帳號切換</h1>
+  <h1>Muse 帳號切換 <span id="version" class="version"></span></h1>
   <p id="status" class="status">讀取中…</p>
 
   <div class="row">
@@ -19,7 +19,7 @@
   </div>
 
   <ul id="list"></ul>
-  <p class="note">快速輪切：按 <b>Alt+Shift+M</b> 直接切到下一個帳號，圖示角標數字是目前第幾個。角標變「!」代表目前登入狀態與快照不一致，打開這裡更新一次快照即可。</p>
+  <p class="note">快速切換：滑鼠移到頁面右下角按鈕上選帳號，或按 <b>Alt+Shift+M</b> 輪切到下一個。快照會自動更新；角標變「!」代表目前登入狀態不明，打開這裡儲存或更新一次快照即可。</p>
   <p class="note">快照只存在這台 Chrome 本機，不傳送到任何伺服器。Cookie 等同登入憑證，請勿分享 Chrome 設定檔資料夾。</p>
   <script src="popup.js"></script>
 </body>

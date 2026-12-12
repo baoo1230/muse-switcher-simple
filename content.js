@@ -101,6 +101,10 @@
     } else {
       accounts.forEach((account, i) => menu.appendChild(accountButton(account, i)));
     }
+    const footer = document.createElement("div");
+    footer.textContent = "Muse 帳號切換 v" + chrome.runtime.getManifest().version;
+    footer.style.cssText = "padding:6px 12px 2px;color:#9ca3af;font-size:11px;white-space:nowrap";
+    menu.appendChild(footer);
   }
 
   async function refresh() {
@@ -132,7 +136,9 @@
         btn.textContent = original;
         alert(
           "切換中止：目前登入狀態還沒儲存，或與快照不一致。\n" +
-            "請點右上角插件圖示，先儲存或更新目前帳號快照，再切換。"
+            "請點右上角插件圖示，先儲存或更新目前帳號快照，再切換。\n" +
+            "（原因代碼：" + ((res && res.reason) || "no-response") + "，v" +
+            chrome.runtime.getManifest().version + "）"
         );
       }
     } catch (e) {

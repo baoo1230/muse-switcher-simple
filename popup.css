@@ -19,3 +19,5 @@ li .meta { font-size: 12px; color: #6b7280; }
 li.current { border-color: #2563eb; background: #eff6ff; }
 .empty { color: #6b7280; text-align: center; padding: 14px 0; }
 .note { font-size: 12px; color: #6b7280; line-height: 1.5; margin: 10px 0 0; }
+
+.version { font-size: 12px; font-weight: 400; color: #6b7280; }

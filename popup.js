@@ -163,7 +163,7 @@ async function render() {
   if (current.cookies.length === 0) {
     setStatus("目前未登入 muse.ai");
   } else if (currentAccount) {
-    setStatus(`目前帳號：${currentAccount.name}`);
+    setStatus(`目前帳號：${currentAccount.name}（快照自動更新：${autoUpdatePaused ? "暫停" : "開"}）`);
   } else {
     const active = accounts.find((a) => a.id === activeId);
     setStatus(active ? `目前推定為「${active.name}」（快照會自動更新）` : "目前帳號尚未儲存");
@@ -300,4 +300,5 @@ $("loginAnother").addEventListener("click", async () => {
   render();
 });
 
+$("version").textContent = "v" + chrome.runtime.getManifest().version;
 loadState().then(render);
