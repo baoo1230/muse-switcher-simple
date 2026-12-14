@@ -132,7 +132,14 @@
     menu.style.display = "none";
     try {
       const res = await chrome.runtime.sendMessage(message);
-      if (res && res.ok) {
+      if (!res) {
+        // 沒收到回覆多半是頁面重整讓訊息遺失、切換其實已成功，
+        // 直接重新整理確認新帳號，不跳警告嚇使用者。
+        btn.textContent = "已切換，重新整理中…";
+        setTimeout(() => location.reload(), 250);
+        return;
+      }
+      if (res.ok) {
         btn.textContent = `已切換：${res.name}`;
         // 保險：自己也重新整理一次，確保眼前這頁真的換成新帳號，
         // 不依賴 background 有沒有重整到正確的分頁。

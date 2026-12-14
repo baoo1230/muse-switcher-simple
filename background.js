@@ -95,9 +95,12 @@ async function restoreCookies(saved) {
 async function openOrReloadMuse(senderTabId) {
   const tabs = await chrome.tabs.query({ url: ["https://muse.ai/*", "https://*.muse.ai/*"] });
   if (tabs.length > 0) {
-    // 所有 muse.ai 分頁（含 PWA 視窗）都重新整理，避免只重整到
-    // 別的分頁、使用者眼前這頁還停在舊帳號，看起來像沒切換。
-    await Promise.all(tabs.map((t) => chrome.tabs.reload(t.id).catch(() => null)));
+    // 其他 muse.ai 分頁都重新整理；發起切換的那一頁不由 background
+    // 重整，改由頁面自己在收到成功回覆後重整。否則 background 先
+    // 重整發起頁，回覆訊息會遺失，頁面誤判切換失敗跳警告，
+    // 但其實已經切換成功（no-response 警告的成因）。
+    const others = tabs.filter((t) => t.id !== senderTabId);
+    await Promise.all(others.map((t) => chrome.tabs.reload(t.id).catch(() => null)));
     const focus = tabs.find((t) => t.id === senderTabId) || tabs[0];
     await chrome.tabs.update(focus.id, { active: true }).catch(() => null);
     if (focus.windowId != null) {
